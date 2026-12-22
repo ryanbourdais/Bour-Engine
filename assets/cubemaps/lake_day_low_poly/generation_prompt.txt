@@ -1,0 +1,12 @@
+Use case: stylized-concept.
+Asset type: game-ready sky-only environment panorama to be converted into a seamless 6-face cubemap.
+Primary request: a calm fair-weather daytime sky matching a simple low-poly fishing lake game, using the attached lake render solely as a palette and art-direction reference.
+Create a full-sphere 360 by 180 degree EQUIRECTANGULAR environment image in an exact 2:1 landscape aspect ratio, preferably 3840x1920 pixels. Single uninterrupted panorama, NOT a cube cross, NOT panels or a labeled diagram.
+The horizon is exactly at the image vertical midpoint. Zenith at the top edge, nadir at bottom edge. Left and right edges join seamlessly with identical sky color and cloud continuity. Top and bottom edges approach uniform colors to avoid polar pinching.
+Style: polished low-poly 3D game background, simple sculpted polygonal cumulus clouds with a few broad planar facets, cream white sunlit upper surfaces and muted blue-gray shaded undersides, clean uncluttered forms. Not photorealistic, no texture noise, no outlines.
+Palette: clear but gently desaturated powder blue upper sky, pale warm blue near the horizon, ivory-white clouds. Soft neutral daytime illumination consistent with olive-green low-poly trees and teal lake water.
+Composition: sky only, a few well-spaced medium and small cloud clusters from about 10 to 60 degrees elevation around the full upper hemisphere, ample open blue sky. Keep the topmost 8 percent and left/right 5 percent simple clear sky. Do not put a hard-edged sun disk in the image; mild broad daylight glow is enough.
+Lower hemisphere: smooth pale blue atmospheric fill, no cloud shapes below the midpoint, gently tending toward a desaturated blue-gray at the nadir. No water, no ground, no trees, no mountains, no buildings, no horizon silhouette, no objects. The actual lake and land will be real 3D geometry in front of this sky.
+Constraints: no text, no logos, no watermark, no frame, no borders. Sky panorama only.
+
+Generated with the built-in image_gen tool. The lake render was used only as a style reference.

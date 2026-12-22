@@ -1,5 +1,10 @@
 # Scene Persistence V0 Progress Handoff
 
+Historical September serialization record. Current editor workflows are in
+[Project and Scene Workflow V0](project-scene-workflow-v0.md). The startup-resource
+limitation below applies to the legacy reload command, not File → Open Scene's
+newer runtime-replacement path.
+
 Completed 2026-09-09: asset and built-in primitive write/parse/validate/apply, light components, editor Save/Load, and current-scene path tracking are implemented. Repeated Save → Load → Save → Load validation passed with the Supply Crate asset, skybox, primitives, transforms, lights, and active camera.
 
 ## Completed Ownership Correction

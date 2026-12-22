@@ -1,5 +1,11 @@
 # Bour Engine Architecture
 
+Historical September 2026 snapshot, not the current runtime/client ownership map.
+The engine is now a library used by separate editor/game clients. Do not follow
+these old engine-owned application-loop diagrams as implementation instructions.
+See the [current handoff](../notes/next-chat-handoff.md) and
+[project/scene workflow](../notes/project-scene-workflow-v0.md).
+
 This document diagrams the current architecture in two ways:
 
 - A 10,000-foot view of the major systems and ownership boundaries.

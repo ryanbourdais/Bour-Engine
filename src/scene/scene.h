@@ -56,6 +56,8 @@ typedef struct SceneRenderConfig {
 void scene_init_default(Scene *scene);
 void scene_init_empty(Scene *scene);
 void scene_get_render_config(Scene *scene, SceneRenderConfig *out_config);
+/* Returns a scene-owned path valid until scene teardown/replacement. */
+const char *scene_store_model_path(Scene *scene, const char *model_path);
 void scene_update(Scene *scene, double delta_time);
 bool scene_clone(
     Scene *out_scene,

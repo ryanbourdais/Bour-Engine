@@ -9,6 +9,8 @@
 #include <jsmn.h>
 #include <math.h>
 
+#define SCENE_SAVE_PATH_CAPACITY 2048
+
 static bool write_indent(FILE *file, int indent)
 {
     if (file == NULL || indent < 0)
@@ -607,19 +609,8 @@ static bool write_entity(FILE *file, const Scene *scene, EntityId entity)
     return fprintf(file, "}") >= 0;
 }
 
-SceneSaveResult scene_save_to_file(const Scene *scene, const char *path)
+static bool write_scene_json(FILE *file, const Scene *scene)
 {
-    if (scene == NULL || path == NULL)
-    {
-        return SCENE_SAVE_INVALID_ARGUMENT;
-    }
-
-    FILE *file = fopen(path, "w");
-    if (file == NULL)
-    {
-        return SCENE_SAVE_FILE_OPEN_FAILED;
-    }
-
     if (fprintf(file,
         "{\n"
         "  \"version\": 0,\n"
@@ -634,8 +625,7 @@ SceneSaveResult scene_save_to_file(const Scene *scene, const char *path)
         scene->active_skybox
     ) < 0)
     {
-        fclose(file);
-        return SCENE_SAVE_WRITE_FAILED;
+        return false;
     }
 
     for (size_t i = 0; i < scene->entities.count; i++)
@@ -644,23 +634,20 @@ SceneSaveResult scene_save_to_file(const Scene *scene, const char *path)
 
         if (!write_entity(file, scene, entity))
         {
-            fclose(file);
-            return SCENE_SAVE_WRITE_FAILED;
+            return false;
         }
 
         if (i + 1 < scene->entities.count)
         {
             if (fprintf(file, ",") < 0)
             {
-                fclose(file);
-                return SCENE_SAVE_WRITE_FAILED;
+                return false;
             }
         }
 
         if (fprintf(file, "\n") < 0)
         {
-            fclose(file);
-            return SCENE_SAVE_WRITE_FAILED;
+            return false;
         }
     }
 
@@ -669,13 +656,63 @@ SceneSaveResult scene_save_to_file(const Scene *scene, const char *path)
         "}\n"
     ) < 0)
     {
-        fclose(file);
-        return SCENE_SAVE_WRITE_FAILED;
+        return false;
+    }
+
+    return true;
+}
+
+SceneSaveResult scene_save_to_file(const Scene *scene, const char *path)
+{
+    if (scene == NULL || path == NULL || path[0] == '\0')
+    {
+        return SCENE_SAVE_INVALID_ARGUMENT;
+    }
+
+    char temporary_path[SCENE_SAVE_PATH_CAPACITY];
+
+    int path_length = snprintf(
+        temporary_path, 
+        sizeof(temporary_path), 
+        "%s.tmp",
+        path
+    );
+
+    if (path_length < 0 ||
+        (size_t)path_length >= sizeof(temporary_path))
+    {
+        return SCENE_SAVE_INVALID_ARGUMENT;
+    }
+
+    FILE *file = fopen(temporary_path, "wx");
+
+    if (file == NULL)
+    {
+        return SCENE_SAVE_FILE_OPEN_FAILED;
+    }
+
+    bool written = write_scene_json(file, scene);
+
+    if (ferror(file))
+    {
+        written = false;
     }
 
     if (fclose(file) != 0)
     {
+        written = false;
+    }
+
+    if (!written)
+    {
+        remove(temporary_path);
         return SCENE_SAVE_WRITE_FAILED;
+    }
+
+    if (rename(temporary_path, path) != 0)
+    {
+        remove(temporary_path);
+        return SCENE_SAVE_REPLACE_FAILED;
     }
 
     return SCENE_SAVE_OK;

@@ -27,10 +27,15 @@ typedef struct RendererFrame {
 } RendererFrame;
 
 typedef struct RendererConfig {
+    /*Must remain valid until the renderer is destroyed */
+    const char *project_root;
+
+    /*Must remain valid until the renderer is destroyed. */
+    const char *shader_directory;
+
     RendererViewport viewport;
     const Camera *camera;
 
-    const char *model_path;
     bool entity_id_picking_enabled;
     const char *skybox_faces[6];
     const DirectionalLight *directional_light;

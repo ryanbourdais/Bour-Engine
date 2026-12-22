@@ -1,4 +1,5 @@
 #include "entity_factory.h"
+#include "scene.h"
 
 #include <stdio.h>
 
@@ -51,9 +52,17 @@ EntityId scene_entity_factory_create_asset(
     const TransformComponent *initial_transform
 )
 {
-    if (model_path == NULL)
+    if (scene == NULL || name_value == NULL || initial_transform == NULL)
     {
-        return  INVALID_ENTITY_ID;
+        return INVALID_ENTITY_ID;
+    }
+
+    const char *owned_model_path = scene_store_model_path(scene, model_path);
+
+    if (owned_model_path == NULL)
+    {
+        return INVALID_ENTITY_ID;
+    
     }
 
     EntityId entity = scene_entity_factory_create_base(
@@ -69,7 +78,7 @@ EntityId scene_entity_factory_create_asset(
 
     MeshRendererComponent mesh_renderer = {
         .source_type = MESH_SOURCE_ASSET,
-        .model_path = model_path,
+        .model_path = owned_model_path,
         .primitive_type = BUILTIN_PRIMITIVE_COUNT,
         .programmable_mesh_id = 0,
     };
@@ -79,6 +88,9 @@ EntityId scene_entity_factory_create_asset(
             entity,
             &mesh_renderer ))
     {
+        component_storage_remove(&scene->transforms, entity);
+        component_storage_remove(&scene->names, entity);
+        entity_registry_destroy(&scene->entities, entity);
         return INVALID_ENTITY_ID;
     }
 

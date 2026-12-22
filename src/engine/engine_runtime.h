@@ -13,6 +13,8 @@ typedef struct EngineRuntime EngineRuntime;
 #define ENGINE_RUNTIME_INVALID_ENTITY_ID 0
 #define ENGINE_RUNTIME_ENTITY_NAME_MAX_LENGTH 64
 #define ENGINE_RUNTIME_MAX_HIERARCHY_ITEMS 256
+#define ENGINE_RUNTIME_PROJECT_ROOT_MAX_LENGTH 1024
+#define ENGINE_RUNTIME_RENDERER_SHADER_DIRECTORY_MAX_LENGTH 1024
 
 typedef struct EngineRuntimeHierarchyItem {
     uint32_t entity_id;
@@ -26,6 +28,20 @@ typedef enum EngineRuntimeLightType {
     ENGINE_RUNTIME_LIGHT_SPOT,
 } EngineRuntimeLightType;
 
+#define ENGINE_RUNTIME_MODEL_PATH_MAX_LENGTH 256
+
+typedef enum EngineRuntimeMeshSourceType {
+    ENGINE_RUNTIME_MESH_SOURCE_NONE = 0,
+    ENGINE_RUNTIME_MESH_SOURCE_ASSET,
+    ENGINE_RUNTIME_MESH_SOURCE_PRIMITIVE,
+    ENGINE_RUNTIME_MESH_SOURCE_PROGRAMMABLE,
+} EngineRuntimeMeshSourceType;
+
+typedef struct EngineRuntimeKnownAsset {
+    const char *display_name;
+    const char *model_path;
+} EngineRuntimeKnownAsset;
+
 typedef struct EngineRuntimeEntitySnapshot {
     uint32_t entity_id;
     char name[ENGINE_RUNTIME_ENTITY_NAME_MAX_LENGTH];
@@ -36,6 +52,8 @@ typedef struct EngineRuntimeEntitySnapshot {
     float scale[3];
 
     bool has_mesh_renderer;
+    EngineRuntimeMeshSourceType mesh_source_type;
+    char mesh_model_path[ENGINE_RUNTIME_MODEL_PATH_MAX_LENGTH];
     bool is_programmable_mesh;
     uint32_t programmable_mesh_id;
     float programmable_plane_width;
@@ -103,6 +121,7 @@ typedef enum EngineRuntimeCommandType {
     ENGINE_RUNTIME_COMMAND_SET_LIGHT,
     ENGINE_RUNTIME_COMMAND_SAVE_SCENE,
     ENGINE_RUNTIME_COMMAND_LOAD_SCENE,
+    ENGINE_RUNTIME_COMMAND_REGISTER_PROJECT_ASSET,
 } EngineRuntimeCommandType; 
 
 typedef enum EngineRuntimeCommandResult {
@@ -119,6 +138,7 @@ typedef struct EngineRuntimeCommand {
 
     char name[ENGINE_RUNTIME_ENTITY_NAME_MAX_LENGTH];
     char scene_path[ENGINE_RUNTIME_SCENE_PATH_MAX_LENGTH];
+    char model_path[ENGINE_RUNTIME_MODEL_PATH_MAX_LENGTH];
 
     EngineRuntimePrimitiveType primitive_type;
     float programmable_plane_width;
@@ -137,6 +157,8 @@ typedef struct EngineRuntimeCommand {
 
 typedef struct EngineRuntimeCreateInfo {
     const char *scene_path;
+    const char *project_root;
+    const char *renderer_shader_directory;
     bool entity_id_picking_enabled;
     int framebuffer_width;
     int framebuffer_height;
@@ -173,6 +195,10 @@ EngineRuntime *engine_runtime_create_preview(
 );
 
 void engine_runtime_destroy(EngineRuntime *runtime);
+
+const char *engine_runtime_get_current_scene_path(
+    const EngineRuntime *runtime
+);
 
 size_t engine_runtime_get_entity_count(
     const EngineRuntime *runtime
@@ -218,6 +244,21 @@ void engine_runtime_render(
 
 uint32_t engine_runtime_get_resolved_texture(
     const EngineRuntime *runtime
+);
+
+size_t engine_runtime_get_known_asset_count(
+    const EngineRuntime *runtime
+);
+
+bool engine_runtime_get_known_asset(
+    const EngineRuntime *runtime,
+    size_t index,
+    EngineRuntimeKnownAsset *out_asset
+);
+
+bool engine_runtime_is_known_asset_path(
+    const EngineRuntime *runtime,
+    const char *model_path
 );
 
 uint32_t engine_runtime_pick_entity(

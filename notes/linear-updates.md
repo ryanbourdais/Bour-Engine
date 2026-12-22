@@ -1,6 +1,19 @@
-# Linear Update Reference — historical snapshot
+# Linear Update Reference — 2026-12-22
 
-This file records the September 16 DS3B/DS4A synchronization state and is no longer the current source of truth. As of 2026-09-25, inspect Linear directly and use `notes/wip.md` plus `notes/first-game-mvp-schedule.md` for local DS9C and First Game MVP context.
+Linear is the source of truth. See [current work](wip.md),
+[handoff](next-chat-handoff.md), and the [project/scene audit](project-scene-workflow-v0.md).
+
+- RYA-111: Done. Project/scene workflow, documentation and acceptance audit are
+  complete; the user reported the final rendered project-isolation check passed.
+- RYA-14 / DS5: still In Progress. Resume Remove from Shelf and asset validation
+  now that RYA-111 is complete. No new priority/dependency change is made.
+- Cozy Grid Settlement / RYA-117 supersedes the old first-game direction.
+  No assignees, cycles, estimates or target dates changed.
+
+## Archived September snapshot — not current action instructions
+
+The following records September's DS3B/DS4A state. Do not execute its old
+status/creation instructions without checking the live board.
 
 ---
 

@@ -19,14 +19,20 @@
 #include "data_types/renderTarget.h"
 #include "data_types/primitive_mesh_resources.h"
 #include "data_types/programmable_mesh_resources.h"
+#include "data_types/model_resources.h"
+#include "../core/project_paths.h"
 
 #include "renderer_data.h"
 #include "shaders.h"
 
+#define RENDERER_RESOLVED_RESOURCE_PATH_MAX_LENGTH 1280
+
 struct RendererState
 {
     mat4 projection;
-    Model test_model;
+    const char *project_root;
+    const char *shader_directory;
+    ModelResources model_resources;
     PrimitiveMeshResources primitive_meshes;
     ProgrammableMeshResources programmable_meshes;
     Material primitive_material;
@@ -34,7 +40,7 @@ struct RendererState
 
     RenderTarget scene_target;
     MsaaRenderTarget scene_msaa_target;
-    EntityIdRenderTarget entity_id_target;
+   EntityIdRenderTarget entity_id_target;
     size_t render_target_resize_count;
     size_t render_target_noop_count;
     size_t zero_size_viewport_count;
@@ -59,8 +65,6 @@ struct RendererState
     GLint entity_id_model_location;
     GLint entity_id_value_location;
     bool entity_id_picking_enabled;
-
-    const char *loaded_model_path;
 };
 
 static void draw_screen_quad(struct RendererState *renderer)
@@ -90,20 +94,35 @@ RendererStats renderer_get_stats(const Renderer *renderer)
         return stats;
     }
 
-    stats.mesh_count = renderer->test_model.count;
-    stats.texture_count = renderer->test_model.texture_cache_count;
-
     if (renderer->primitive_material.diffuse_texture != 0)
     {
         stats.texture_count++;
     }
 
-    for (size_t i = 0; i < renderer->test_model.count; i++)
+    for (size_t resource_index = 0;
+        resource_index < renderer->model_resources.resource_count;
+        resource_index++)
     {
-        const ModelMesh *mesh = &renderer->test_model.meshes[i];
+        const ModelResource *resource =
+            &renderer->model_resources.resources[resource_index];
 
-        stats.vertex_count += mesh->mesh.vertex_count;
-        stats.triangle_count += mesh->mesh.index_count / 3;
+        if (!resource->loaded)
+        {
+            continue;
+        }
+
+        const Model *model = &resource->model;
+
+        stats.mesh_count += model->count;
+        stats.texture_count += model->texture_cache_count;
+
+        for (size_t mesh_index = 0; mesh_index < model->count; mesh_index++)
+        {
+            const ModelMesh *mesh = &model->meshes[mesh_index];
+
+            stats.vertex_count += mesh->mesh.vertex_count;
+            stats.triangle_count += mesh->mesh.index_count / 3;
+        }
     }
 
     for (size_t i = 0; i < BUILTIN_PRIMITIVE_COUNT; i++)
@@ -152,19 +171,23 @@ static bool renderer_get_model_stats(const Renderer *renderer, const char *model
         return false;
     }
 
-    if (renderer->loaded_model_path == NULL || model_path == NULL || strcmp(renderer->loaded_model_path, model_path) != 0)
+    const Model *model = model_resources_get(
+        &renderer->model_resources,
+        model_path
+    );
+
+    if (model == NULL)
     {
         return false;
     }
 
     *out_stats = (RendererStats){0};
+    out_stats->mesh_count = model->count;
+    out_stats->texture_count = model->texture_cache_count;
 
-    out_stats->mesh_count = renderer->test_model.count;
-    out_stats->texture_count = renderer->test_model.texture_cache_count;
-
-    for (size_t i = 0; i < renderer->test_model.count; i++)
+    for (size_t index = 0; index < model->count; index++)
     {
-        const ModelMesh *mesh = &renderer->test_model.meshes[i];
+        const ModelMesh *mesh = &model->meshes[index];
 
         out_stats->vertex_count += mesh->mesh.vertex_count;
         out_stats->triangle_count += mesh->mesh.index_count / 3;
@@ -172,8 +195,6 @@ static bool renderer_get_model_stats(const Renderer *renderer, const char *model
 
     return true;
 }
-
-
 
 RendererStats renderer_get_frame_stats(const Renderer *renderer, const RendererFrame *frame)
 {
@@ -491,26 +512,28 @@ static void renderer_render_entity_ids(
         switch (renderable->geometry_type)
         {
             case RENDERABLE_GEOMETRY_MODEL:
-                if (renderer->loaded_model_path == NULL ||
-                    renderable->model_path == NULL ||
-                    strcmp(
-                        renderer->loaded_model_path,
-                        renderable->model_path
-                    ) != 0)
+            {
+                const Model *model = model_resources_get(
+                    &renderer->model_resources,
+                    renderable->model_path
+                );
+
+                if (model == NULL)
                 {
                     break;
                 }
 
                 mat4s model_matrix = renderable->model_matrix;
-                
+
                 draw_model_entity_id(
-                    &renderer->test_model, 
+                    model,
                     renderer->entity_id_model_location, 
                     renderer->entity_id_value_location, 
                     renderable->entity_id, 
                     model_matrix.raw
                 );
                 break;
+            }
 
             case RENDERABLE_GEOMETRY_PRIMITIVE:
             {
@@ -595,21 +618,28 @@ void renderer_render_frame(Renderer *renderer, const RendererFrame *frame)
         switch (renderable->geometry_type)
         {
             case RENDERABLE_GEOMETRY_MODEL:
-                if (renderer->loaded_model_path == NULL ||
-                    renderable->model_path == NULL ||
-                    strcmp(renderer->loaded_model_path, renderable->model_path) != 0)
+            {
+
+                Model *model = model_resources_get_or_load(
+                    &renderer->model_resources, 
+                    renderable->model_path,
+                    renderer->project_root
+                );
+
+                if (model == NULL)
                 {
                     break;
                 }
 
                 draw_model(
-                    &renderer->test_model,
+                    model,
                     renderer->model_location,
                     &renderer->material_uniforms,
                     model_matrix.raw,
                     frame->camera->cameraPos.raw
                 );
                 break;
+            }
 
             case RENDERABLE_GEOMETRY_PRIMITIVE:
             {
@@ -693,11 +723,51 @@ static int bind_camera_uniform_block(GLuint shader_program)
     return 0;
 }
 
+static bool renderer_resolve_shader_path(
+    const struct RendererState *renderer,
+    const char *filename,
+    char *out_path,
+    size_t out_path_capacity
+)
+{
+    if (project_path_resolve(
+            renderer->shader_directory, 
+            filename, 
+            out_path, 
+            out_path_capacity
+        ) != PROJECT_PATH_OK)
+    {
+        fprintf(stderr, "Invalid renderer shader path: %s\n", filename);
+        return false;
+    }
+
+    return true;
+}
+
 static int init_shader_program(struct RendererState *renderer)
 {
     GLuint vs, fs;
 
-    if (load_shaders(&vs, &fs, "src/renderer/shaders/light.vert", "src/renderer/shaders/light.frag") != 0)
+    char vertex_path[RENDERER_RESOLVED_RESOURCE_PATH_MAX_LENGTH];
+    char fragment_path[RENDERER_RESOLVED_RESOURCE_PATH_MAX_LENGTH];
+
+    if (!renderer_resolve_shader_path(
+            renderer, 
+            "light.vert", 
+            vertex_path, 
+            sizeof(vertex_path)
+        ) ||
+        !renderer_resolve_shader_path(
+        renderer,
+        "light.frag", 
+        fragment_path, 
+        sizeof(fragment_path)
+    ))
+    {
+        return 1;
+    }
+
+    if (load_shaders(&vs, &fs, vertex_path, fragment_path) != 0)
     {
         return 1;
     }
@@ -724,11 +794,30 @@ static int init_entity_id_shader_program(
     GLuint vertex_shader = 0;
     GLuint fragment_shader = 0;
 
+    char vertex_path[RENDERER_RESOLVED_RESOURCE_PATH_MAX_LENGTH];
+    char fragment_path[RENDERER_RESOLVED_RESOURCE_PATH_MAX_LENGTH];
+
+    if (!renderer_resolve_shader_path(
+            renderer, 
+            "entity_id.vert", 
+            vertex_path, 
+            sizeof(vertex_path)
+        ) ||
+        !renderer_resolve_shader_path(
+            renderer, 
+            "entity_id.frag",   
+            fragment_path, 
+            sizeof(fragment_path)
+        ))
+    {
+        return 1;
+    }
+
     if (load_shaders(
-            &vertex_shader, 
-            &fragment_shader, 
-            "src/renderer/shaders/entity_id.vert", 
-            "src/renderer/shaders/entity_id.frag"
+            &vertex_shader,
+            &fragment_shader,
+            vertex_path,
+            fragment_path
         ) != 0)
     {
         return 1;
@@ -833,7 +922,26 @@ static int init_screen_quad(struct RendererState *renderer)
 
     GLuint vs, fs;
 
-    if (load_shaders(&vs, &fs, "src/renderer/shaders/screen.vert", "src/renderer/shaders/screen.frag") != 0)
+    char vertex_path[RENDERER_RESOLVED_RESOURCE_PATH_MAX_LENGTH];
+    char fragment_path[RENDERER_RESOLVED_RESOURCE_PATH_MAX_LENGTH];
+
+    if (!renderer_resolve_shader_path(
+            renderer, 
+            "screen.vert", 
+            vertex_path, 
+            sizeof(vertex_path)
+        ) ||
+        !renderer_resolve_shader_path(
+            renderer, 
+            "screen.frag", 
+            fragment_path, 
+            sizeof(fragment_path)
+        ))
+    {
+        return 1;
+    }
+
+    if (load_shaders(&vs, &fs, vertex_path, fragment_path) != 0)
     {
         return 1;
     }
@@ -891,9 +999,12 @@ static void init_lights(struct RendererState *renderer, const RendererConfig *co
 static int renderer_state_init(struct RendererState *renderer, const RendererConfig *config)
 {
     primitive_mesh_resources_init(&renderer->primitive_meshes);
+    model_resources_init(&renderer->model_resources);
     programmable_mesh_resources_init(&renderer->programmable_meshes);
 
     renderer->entity_id_picking_enabled = config->entity_id_picking_enabled;
+    renderer->project_root = config->project_root;
+    renderer->shader_directory = config->shader_directory;
 
     if (init_shader_program(renderer) != 0)
     {
@@ -932,18 +1043,6 @@ static int renderer_state_init(struct RendererState *renderer, const RendererCon
         return 1;
     }
 
-    renderer->loaded_model_path = NULL;
-
-    if (config->model_path != NULL && config->model_path[0] != '\0')
-    {
-        if (model_load_gltf(&renderer->test_model, config->model_path))
-        {
-            return 1;
-        }
-
-        renderer->loaded_model_path = config->model_path;
-    }
-
     init_camera_projection(renderer, config);
 
     glEnable(GL_DEPTH_TEST);
@@ -974,7 +1073,34 @@ static int renderer_state_init(struct RendererState *renderer, const RendererCon
         return 1;
     }
 
-    if (skybox_init(&renderer->skybox, config->skybox_faces) != 0)
+    char resolved_skybox_faces[6][1280];
+    const char *resolved_skybox_face_pointers[6];
+
+    for (size_t face = 0; face < 6; face++)
+    {
+        if (project_path_resolve(
+                config->project_root, 
+                config->skybox_faces[face], 
+                resolved_skybox_faces[face],
+                sizeof(resolved_skybox_faces[face])
+            ) != PROJECT_PATH_OK)
+        {
+            fprintf(
+                stderr, 
+                "Invalid skybox face reference: %s\n",
+                config->skybox_faces[face]
+            );
+            return 1;
+        }
+
+        resolved_skybox_face_pointers[face] = resolved_skybox_faces[face];
+    }
+
+    if (skybox_init(
+            &renderer->skybox,
+            resolved_skybox_face_pointers,
+            renderer->shader_directory
+        ) != 0)
     {
         fprintf(stderr, "Failed to initialize skybox\n");
         return 1;
@@ -1000,7 +1126,7 @@ static void renderer_state_shutdown(struct RendererState *renderer)
         renderer->primitive_material.diffuse_texture = 0;
     }
 
-    model_free(&renderer->test_model);
+    model_resources_free(&renderer->model_resources);
     // instanced_model_free(&renderer->instance_instances);
     skybox_free(&renderer->skybox);
 

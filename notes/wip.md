@@ -1,5 +1,17 @@
-# Current Work — 2026-09-25
+# Current Work — 2026-12-22
 
-DS9C / RYA-44 — Engine/Editor Boundary And Separate Builds V0 is complete. `bour_engine` is a reusable runtime library; `bour_game` and `bour_editor` build and run separately. The editor uses an opaque `EngineRuntime` through snapshot, command, input, and render-target APIs, while the CMake boundary guard rejects editor/ImGui leakage into runtime files.
+RYA-111 — Project/Scene File Menu V0 is Done. New Scene and the final rendered
+project-isolation manual checks passed. Documentation and acceptance audit are in
+[Project and Scene Workflow V0](project-scene-workflow-v0.md).
 
-Next implementation target: DS8 / RYA-17 — Viewport Selection And Transform Tools. DS9C previously blocked it; the new editor host is now the correct place for editor-owned picking and transform interaction. RYA-93 remains a separate prerequisite for DS6 only. See `notes/first-game-mvp-schedule.md` for the pre-game dependency map.
+Resume DS5 / RYA-14 Remove from Shelf and remaining asset validation. Removal
+unregisters catalog entries only; it must not delete files or existing entities.
+RYA-111's prerequisite is satisfied. No new scene-lifecycle feature work,
+thumbnails, drag/drop, imports or editor framework is being activated.
+
+Current direction: [Cozy Grid Settlement](cozy-prototype-plan.md), reusable engine
+SDK and separate editor/game clients. Live Linear owns scope/status; September
+handoffs and fishing/underwater schedules are historical.
+
+The worktree contains substantial in-flight user changes, new editor modules,
+project data and assets. Preserve them; do not stage, commit or clean automatically.

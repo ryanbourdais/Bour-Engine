@@ -570,6 +570,42 @@ static void init_scene_skybox(Scene *scene)
     scene->active_skybox = skybox_entity;
 }
 
+const char *scene_store_model_path(Scene *scene, const char *model_path)
+{
+    if (scene == NULL || model_path == NULL || model_path[0] == '\0')
+    {
+        return NULL;
+    }
+
+    if (strlen(model_path) >= SCENE_PATH_MAX_LENGTH)
+    {
+        fprintf(stderr, "Scene model path is too long: %s\n", model_path);
+        return NULL;
+    }
+
+    for (size_t index = 0; index < scene->loaded_model_path_count; index++)
+    {
+        if (strcmp(scene->loaded_model_paths[index], model_path) == 0)
+        {
+            return scene->loaded_model_paths[index];
+        }
+    }
+
+    if (scene->loaded_model_path_count >= MAX_RENDERABLES)
+    {
+        fprintf(stderr, "Scene model path storage is full\n");
+        return NULL;
+    }
+
+    char *stored_path =
+        scene->loaded_model_paths[scene->loaded_model_path_count];
+
+    snprintf(stored_path, SCENE_PATH_MAX_LENGTH, "%s", model_path);
+    scene->loaded_model_path_count++;
+
+    return stored_path;
+}   
+
 void scene_init_empty(Scene *scene)
 {
     init_scene_ecs_storage(scene);

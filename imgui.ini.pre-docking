@@ -1,0 +1,68 @@
+[Window][Debug##Default]
+Pos=60,60
+Size=400,400
+Collapsed=0
+LastUsed=20261027
+
+[Window][Hierarchy]
+Pos=10,58
+Size=260,700
+Collapsed=0
+LastUsed=20261027
+
+[Window][Inspector]
+Pos=696,14
+Size=320,446
+Collapsed=0
+DockId=0x00000002,0
+LastUsed=20261027
+
+[Window][Stats]
+Pos=694,538
+Size=320,220
+Collapsed=0
+LastUsed=20261027
+
+[Window][Camera Settings]
+Pos=674,441
+Size=260,100
+Collapsed=0
+LastUsed=20260916
+
+[Window][Scene Actions]
+Pos=669,131
+Size=320,309
+Collapsed=0
+LastUsed=20260916
+
+[Window][Scene View]
+Pos=280,56
+Size=414,702
+Collapsed=0
+LastUsed=20261027
+
+[Window][Scene Toolbar]
+Pos=280,10
+Size=414,36
+Collapsed=0
+LastUsed=20261027
+
+[Window][WindowOverViewport_11111111]
+Pos=0,19
+Size=1024,749
+Collapsed=0
+LastUsed=20261027
+
+[Window][Asset Shelf]
+Pos=696,462
+Size=320,70
+Collapsed=0
+DockId=0x00000003,0
+LastUsed=20261027
+
+[Docking][Data]
+DockNode    ID=0x00000001 Pos=696,14 Size=320,518 Split=Y
+  DockNode  ID=0x00000002 Parent=0x00000001 SizeRef=320,446 Selected=0x36DC96AB
+  DockNode  ID=0x00000003 Parent=0x00000001 SizeRef=320,70 Selected=0x94BA089D
+DockSpace   ID=0x08BD597D Window=0x1BBC0F80 Pos=0,19 Size=1024,749 CentralNode=1
+

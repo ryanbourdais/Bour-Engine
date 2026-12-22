@@ -1,4 +1,5 @@
 #include "editor_app.h"
+
 // openGL 4.1 Core
 #include <glad/glad.h>
 #include <GLFW/glfw3.h>
@@ -10,12 +11,14 @@
 #include <stdbool.h>
 #include "../renderer/window.h"
 #include "../editor/editor_ui.h"
+#include "editor_project_files.h"
 #include "../engine/timing.h"
 #include "../utils/profiler.h"
 #include "../controller/input.h"
 #include "../engine/engine_runtime.h"
 
 #define MAX_EDITOR_HIERARCHY_ITEMS 256
+#define MAX_EDITOR_ASSET_ITEMS 64
 
 #define ENGINE_SCENE_PATH_MAX_LENGTH 256
 #define ENGINE_DEFAULT_SCENE_PATH "test_scene.json"
@@ -34,6 +37,7 @@ typedef struct EditorRuntimeFrameScratch {
         MAX_EDITOR_HIERARCHY_ITEMS
     ];
     EditorHierarchyItem hierarchy_items[MAX_EDITOR_HIERARCHY_ITEMS];
+    EditorAssetItem asset_items[MAX_EDITOR_ASSET_ITEMS];
     EngineRuntimeEntitySnapshot selected_entity;
 } EditorRuntimeFrameScratch;
 
@@ -54,6 +58,26 @@ static EditorSelectedLightType editor_app_light_type_from_runtime(
     }
 }
 
+static const char *editor_app_mesh_source_name_from_runtime(
+    EngineRuntimeMeshSourceType source_type
+)
+{
+    switch (source_type)
+    {
+        case ENGINE_RUNTIME_MESH_SOURCE_ASSET:
+            return "Asset";
+
+        case ENGINE_RUNTIME_MESH_SOURCE_PRIMITIVE:
+            return "Primitive";
+
+        case ENGINE_RUNTIME_MESH_SOURCE_PROGRAMMABLE:
+            return "Programmable";
+
+        default:
+            return "Unknown";
+    }
+}
+
 static void editor_app_populate_runtime_frame(
     EngineRuntime *runtime,
     uint32_t selected_entity_id,
@@ -67,6 +91,30 @@ static void editor_app_populate_runtime_frame(
     }
 
     *scratch = (EditorRuntimeFrameScratch){0};
+
+    frame->asset_items = scratch->asset_items;
+    frame->asset_item_count = 0;
+
+    size_t known_asset_count = engine_runtime_get_known_asset_count(runtime);
+
+    for (size_t index = 0;
+         index < known_asset_count &&
+         frame->asset_item_count < MAX_EDITOR_ASSET_ITEMS;
+         index++)
+    {
+        EngineRuntimeKnownAsset asset = {0};
+
+        if (!engine_runtime_get_known_asset(runtime, index, &asset))
+        {
+            continue;
+        }
+
+        EditorAssetItem *item =
+            &scratch->asset_items[frame->asset_item_count++];
+
+        item->display_name = asset.display_name;
+        item->model_path = asset.model_path;
+    }
 
     size_t hierarchy_count = engine_runtime_copy_hierarchy(
         runtime, 
@@ -155,6 +203,12 @@ static void editor_app_populate_runtime_frame(
         scratch->selected_entity.has_transform;
     frame->selected_entity_is_renderable =
         scratch->selected_entity.has_mesh_renderer;
+    frame->selected_mesh_source_name =
+        editor_app_mesh_source_name_from_runtime(
+            scratch->selected_entity.mesh_source_type
+        );
+    frame->selected_mesh_model_path =
+        scratch->selected_entity.mesh_model_path;
     frame->selected_entity_is_programmable_mesh =
         scratch->selected_entity.is_programmable_mesh;
     frame->selected_programmable_mesh_id =
@@ -197,6 +251,8 @@ struct EditorAppState
 
     EngineRuntime *authoring_runtime;
     EngineRuntime *preview_runtime;
+    char project_root[ENGINE_RUNTIME_PROJECT_ROOT_MAX_LENGTH];
+    unsigned int project_revision;
     EditorSimulationMode simulation_mode;
     float pending_mouse_delta_x;
     float pending_mouse_delta_y;
@@ -213,6 +269,17 @@ struct EditorAppState
     double fps_title_countdown_time;
 
     bool stop_simulation_requested;
+    char asset_creation_error[512];
+
+    bool scene_dirty;
+    EditorFileAction pending_file_action;
+    bool file_change_approved;
+    char file_change_error[512];
+    EditorProjectInfo pending_project;
+    char pending_scene_path[EDITOR_SCENE_PATH_CAPACITY];
+    bool runtime_open_ready;
+    bool scene_save_as_requested;
+    char scene_save_error[512];
 };
 
 static EngineRuntime *editor_app_get_active_runtime(
@@ -278,9 +345,103 @@ static void editor_app_stop_simulation(struct EditorAppState *engine)
     engine->simulation_mode = EDITOR_SIMULATION_MODE_EDIT;
 }
 
+static void editor_app_open_pending_runtime(
+    struct EditorAppState *engine,
+    int framebuffer_width,
+    int framebuffer_height
+)
+{
+    const bool opening_project =
+        engine->pending_file_action == EDITOR_FILE_ACTION_OPEN_PROJECT;
+    const bool opening_scene =
+        engine->pending_file_action == EDITOR_FILE_ACTION_OPEN_SCENE;
+
+    if (!engine->runtime_open_ready ||
+        (!opening_project && !opening_scene) ||
+        !engine->file_change_approved ||
+        engine->simulation_mode != EDITOR_SIMULATION_MODE_EDIT ||
+        engine->preview_runtime != NULL)
+    {
+        return;
+    }
+
+    if (framebuffer_width <= 0 || framebuffer_height <= 0)
+    {
+        return;
+    }
+
+    const char *replacement_project_root = opening_project
+        ? engine->pending_project.project_root
+        : engine->project_root;
+    const char *replacement_scene_path = opening_project
+        ? engine->pending_project.startup_scene
+        : engine->pending_scene_path;
+
+    EngineRuntimeCreateInfo create_info = {
+        .scene_path = replacement_scene_path,
+        .project_root = replacement_project_root,
+        .entity_id_picking_enabled = true,
+        .framebuffer_width = framebuffer_width,
+        .framebuffer_height = framebuffer_height,
+    };
+
+    EngineRuntime *replacement = engine_runtime_create(&create_info);
+
+    if (replacement == NULL)
+    {
+        engine->runtime_open_ready = false;
+
+        snprintf(
+            engine->file_change_error, 
+            sizeof(engine->file_change_error), 
+            "Failed to open %s: %.400s",
+            opening_project ? "project" : "scene",
+            opening_project
+                ? replacement_project_root
+                : replacement_scene_path
+        );
+
+        return;
+    }
+
+    EngineRuntime *previous = engine->authoring_runtime;
+    engine->authoring_runtime = replacement;
+
+    if (opening_project)
+    {
+        snprintf(
+            engine->project_root,
+            sizeof(engine->project_root),
+            "%s",
+            engine->pending_project.project_root
+        );
+    }
+
+    engine->selected_entity = ENGINE_RUNTIME_INVALID_ENTITY_ID;
+    engine->scene_dirty = false;
+    engine->pending_mouse_delta_x = 0.0f;
+    engine->pending_mouse_delta_y = 0.0f;
+    engine->editor_scene_view_focused = false;
+    engine->editor_camera_capture_active = false;
+    engine->asset_creation_error[0] = '\0';
+
+    glfwSetInputMode(engine->window, GLFW_CURSOR, GLFW_CURSOR_NORMAL);
+
+    engine->pending_file_action = EDITOR_FILE_ACTION_NONE;
+    engine->pending_scene_path[0] = '\0';
+    engine->file_change_approved = false;
+    engine->runtime_open_ready = false;
+    engine->file_change_error[0] = '\0';
+    engine->scene_save_as_requested = false;
+    engine->scene_save_error[0] = '\0';
+    engine->project_revision++;
+
+    engine_runtime_destroy(previous);
+}
+
 static void safe_exit()
 {
-    glfwTerminate();
+    glfwTerminate(); 
 }
 
 static void error_callback(int error, const char *description)
@@ -465,6 +626,35 @@ static bool editor_app_execute_command(
         return false;
     }
 
+    if (runtime == engine->authoring_runtime)
+    {
+        switch (command->type)
+        {
+            case ENGINE_RUNTIME_COMMAND_CREATE_EMPTY_ENTITY:
+            case ENGINE_RUNTIME_COMMAND_CREATE_RENDERABLE_ENTITY:
+            case ENGINE_RUNTIME_COMMAND_CREATE_PRIMITIVE_ENTITY:
+            case ENGINE_RUNTIME_COMMAND_CREATE_PROGRAMMABLE_PLANE:
+            case ENGINE_RUNTIME_COMMAND_DELETE_ENTITY:
+            case ENGINE_RUNTIME_COMMAND_DUPLICATE_ENTITY:
+            case ENGINE_RUNTIME_COMMAND_RENAME_ENTITY:
+            case ENGINE_RUNTIME_COMMAND_SET_TRANSFORM:
+            case ENGINE_RUNTIME_COMMAND_SET_LIGHT:
+                engine->scene_dirty = true;
+                break;
+
+            case ENGINE_RUNTIME_COMMAND_SAVE_SCENE:
+            case ENGINE_RUNTIME_COMMAND_LOAD_SCENE:
+                engine->scene_dirty = false;
+                break;
+
+            case ENGINE_RUNTIME_COMMAND_REGISTER_PROJECT_ASSET:
+                break;
+
+            default:
+                break;
+        }
+    }
+
     return true;
 }
 
@@ -511,6 +701,47 @@ static void run_editor_app_loop(struct EditorAppState *engine)
             .profile_present_ms =
                 engine->profile.present_timer.last_ms,
             .simulation_mode = engine->simulation_mode,
+            .asset_creation_error = engine->asset_creation_error,
+            .project_root = engine->project_root,
+            .scene_path = engine_runtime_get_current_scene_path(
+                    engine->authoring_runtime
+            ),
+            .project_revision = engine->project_revision,
+            .scene_dirty = engine->scene_dirty,
+            .confirm_file_change =
+                engine->pending_file_action != EDITOR_FILE_ACTION_NONE &&
+                !engine->file_change_approved,
+            .file_change_error = engine->file_change_error,
+            .choose_project =
+                engine->pending_file_action == EDITOR_FILE_ACTION_OPEN_PROJECT &&
+                engine->file_change_approved &&
+                !engine->runtime_open_ready &&
+                engine->simulation_mode == EDITOR_SIMULATION_MODE_EDIT &&
+                engine->preview_runtime == NULL,
+            .choose_new_project =
+                engine->pending_file_action == EDITOR_FILE_ACTION_NEW_PROJECT &&
+                engine->file_change_approved &&
+                !engine->runtime_open_ready &&
+                engine->simulation_mode == EDITOR_SIMULATION_MODE_EDIT &&
+                engine->preview_runtime == NULL,
+            .choose_new_scene =
+                engine->pending_file_action == EDITOR_FILE_ACTION_NEW_SCENE &&
+                engine->file_change_approved &&
+                !engine->runtime_open_ready &&
+                engine->simulation_mode == EDITOR_SIMULATION_MODE_EDIT &&
+                engine->preview_runtime == NULL,
+            .choose_scene_open =
+                engine->pending_file_action == EDITOR_FILE_ACTION_OPEN_SCENE &&
+                engine->file_change_approved &&
+                !engine->runtime_open_ready &&
+                engine->simulation_mode == EDITOR_SIMULATION_MODE_EDIT &&
+                engine->preview_runtime == NULL,
+            .choose_scene_save =
+                engine->scene_save_as_requested &&
+                engine->simulation_mode == EDITOR_SIMULATION_MODE_EDIT &&
+                engine->preview_runtime == NULL &&
+                engine->pending_file_action == EDITOR_FILE_ACTION_NONE,
+            .scene_save_error = engine->scene_save_error,
         };
 
         process_timer_begin(
@@ -574,7 +805,10 @@ static void run_editor_app_loop(struct EditorAppState *engine)
                 viewport_pick_v = editor_result.viewport.primary_click_v;
             }
 
-            if (editor_result.start_simulation)
+            if (editor_result.start_simulation &&
+                engine->pending_file_action == EDITOR_FILE_ACTION_NONE &&
+                !engine->scene_save_as_requested
+            )
             {
                 editor_app_start_simulation(
                     engine, 
@@ -609,6 +843,235 @@ static void run_editor_app_loop(struct EditorAppState *engine)
 
             uint32_t affected_entity_id = ENGINE_RUNTIME_INVALID_ENTITY_ID;
             EngineRuntimeCommand command = {0};
+            
+            if (engine->simulation_mode == EDITOR_SIMULATION_MODE_EDIT &&
+                engine->preview_runtime == NULL)
+            {
+                if (editor_result.file_action != EDITOR_FILE_ACTION_NONE)
+                {
+                    engine->pending_file_action = editor_result.file_action;
+                    engine->pending_scene_path[0] = '\0';
+                    engine->file_change_approved = !engine->scene_dirty;
+                    engine->file_change_error[0] = '\0';
+                    engine->runtime_open_ready = false;
+                    engine->scene_save_as_requested = false;
+                    engine->scene_save_error[0] = '\0';
+                }
+
+                if (engine->pending_file_action != EDITOR_FILE_ACTION_NONE)
+                {
+                    switch (editor_result.unsaved_choice) 
+                    {
+                        case EDITOR_UNSAVED_CHOICE_SAVE:
+                        {
+                            EngineRuntimeCommand save_command = {
+                                .type = ENGINE_RUNTIME_COMMAND_SAVE_SCENE
+                            };
+
+                            if (editor_app_execute_command(engine, &save_command, NULL))
+                            {
+                                engine->file_change_approved = true;
+                                engine->file_change_error[0] = '\0';
+                            }
+                            else
+                            {
+                                snprintf(
+                                    engine->file_change_error, 
+                                    sizeof(engine->file_change_error), 
+                                    "Could not save the scene. The current scene "
+                                    "has been retained."
+                                );
+                            }
+
+                            break;
+                        }
+
+                        case EDITOR_UNSAVED_CHOICE_DISCARD:
+                            engine->file_change_approved = true;
+                            engine->file_change_error[0] = '\0';
+                            break;
+                        
+                        case EDITOR_UNSAVED_CHOICE_CANCEL:
+                            engine->pending_file_action = EDITOR_FILE_ACTION_NONE;
+                            engine->pending_scene_path[0] = '\0';
+                            engine->file_change_approved = false;
+                            engine->file_change_error[0] = '\0';
+                            engine->runtime_open_ready = false;
+                            break;
+
+                        case EDITOR_UNSAVED_CHOICE_NONE:
+                            break;
+                    
+                    }    
+                }
+            }
+
+            if (engine->simulation_mode == EDITOR_SIMULATION_MODE_EDIT &&
+                engine->preview_runtime == NULL &&
+                engine->pending_file_action != EDITOR_FILE_ACTION_NONE &&
+                engine->file_change_approved)
+            {
+                if (editor_result.cancel_file_change)
+                {
+                    engine->pending_file_action = EDITOR_FILE_ACTION_NONE;
+                    engine->pending_scene_path[0] = '\0';
+                    engine->file_change_approved = false;
+                    engine->runtime_open_ready = false;
+                    engine->file_change_error[0] = '\0';
+                }
+                else if (engine->pending_file_action == EDITOR_FILE_ACTION_NEW_SCENE &&
+                         editor_result.scene_creation_requested)
+                {
+                    if (editor_project_create_scene_from_template(
+                            "templates/starter/test_scene.json",
+                            engine->project_root,
+                            editor_result.new_scene_path,
+                            engine->file_change_error,
+                            sizeof(engine->file_change_error)
+                        ))
+                    {
+                        snprintf(
+                            engine->pending_scene_path,
+                            sizeof(engine->pending_scene_path),
+                            "%s",
+                            editor_result.new_scene_path
+                        );
+
+                        engine->pending_file_action = EDITOR_FILE_ACTION_OPEN_SCENE;
+                        engine->runtime_open_ready = true;
+                    }
+                }
+                else if (engine->pending_file_action == EDITOR_FILE_ACTION_OPEN_SCENE &&
+                         editor_result.scene_open_path_selected)
+                {
+                    snprintf(
+                        engine->pending_scene_path,
+                        sizeof(engine->pending_scene_path),
+                        "%s",
+                        editor_result.scene_open_path
+                    );
+
+                    engine->file_change_error[0] = '\0';
+                    engine->runtime_open_ready = true;
+                }
+                else if (engine->pending_file_action == EDITOR_FILE_ACTION_OPEN_PROJECT &&
+                         editor_result.project_descriptor_selected
+                )
+                {
+                    EditorProjectInfo candidate = {0};
+                    
+                    if (editor_project_load_descriptor(
+                            editor_result.project_descriptor_path, 
+                            &candidate, 
+                            engine->file_change_error, 
+                            sizeof(engine->file_change_error)
+                        ))
+                    {
+                        engine->pending_project = candidate;
+                        engine->runtime_open_ready = true;
+                    }
+                }
+                else if (engine->pending_file_action == EDITOR_FILE_ACTION_NEW_PROJECT &&
+                         editor_result.project_creation_requested)
+                {
+                    char destination[
+                        EDITOR_PROJECT_PARENT_PATH_CAPACITY +
+                        EDITOR_PROJECT_NAME_CAPACITY + 1
+                    ];
+
+                    int destination_length = snprintf(
+                        destination, 
+                        sizeof(destination), 
+                        "%s/%s",
+                        editor_result.project_parent_directory,
+                        editor_result.new_project_name
+                    );
+                    
+                    if (destination_length < 0 ||
+                        (size_t)destination_length >= sizeof(destination))
+                    {
+                        snprintf(
+                            engine->file_change_error, 
+                            sizeof(engine->file_change_error), 
+                            "The destination project path is too long."
+                        );
+                    }
+                    else
+                    {
+                        char created_root[EDITOR_PROJECT_ROOT_CAPACITY];
+
+                        if (editor_project_create_from_template(
+                                "templates/starter", 
+                                destination, 
+                                created_root, 
+                                sizeof(created_root), 
+                                engine->file_change_error, 
+                                sizeof(engine->file_change_error)
+                            ))
+                        {
+                            char descriptor_path[
+                                EDITOR_PROJECT_ROOT_CAPACITY +
+                                sizeof("/bour.project.json")
+                            ];
+                            
+                            snprintf(
+                                descriptor_path, 
+                                sizeof(descriptor_path), 
+                                "%s/bour.project.json",
+                                created_root
+                            );
+
+                            EditorProjectInfo candidate = {0};
+
+                            if (editor_project_load_descriptor(
+                                    descriptor_path, 
+                                    &candidate, 
+                                    engine->file_change_error, 
+                                    sizeof(engine->file_change_error)
+                                ))
+                            {
+                                engine->pending_project = candidate;
+                                engine->pending_file_action = EDITOR_FILE_ACTION_OPEN_PROJECT;
+                                engine->runtime_open_ready = true;
+                            }
+                        }
+                    }
+                }
+            }
+
+            if (editor_result.register_project_asset &&
+                engine->simulation_mode == EDITOR_SIMULATION_MODE_EDIT &&
+                engine->preview_runtime == NULL)
+            {
+                command = (EngineRuntimeCommand){0};
+                command.type = ENGINE_RUNTIME_COMMAND_REGISTER_PROJECT_ASSET;
+
+                snprintf(
+                    command.name, 
+                    sizeof(command.name), 
+                    "%s",
+                    editor_result.asset_name_to_register
+                );
+
+                snprintf(
+                    command.model_path, 
+                    sizeof(command.model_path), 
+                    "%s",
+                    editor_result.asset_path_to_register);
+
+                engine->asset_creation_error[0] = '\0';
+
+                if (!editor_app_execute_command(engine, &command, NULL))
+                {
+                    snprintf(
+                        engine->asset_creation_error, 
+                        sizeof(engine->asset_creation_error), 
+                        "Could not register '%s'. Check the name, supported path, "
+                        "file access, duplicate registration, and catalog write access.",
+                        command.model_path
+                    );
+                }
+            }
 
             if (editor_result.create_empty_entity)
             {
@@ -639,11 +1102,13 @@ static void run_editor_app_loop(struct EditorAppState *engine)
                     ENGINE_RUNTIME_COMMAND_CREATE_RENDERABLE_ENTITY;
 
                 snprintf(
-                    command.name,
-                    ENGINE_RUNTIME_ENTITY_NAME_MAX_LENGTH,
+                    command.model_path, 
+                    sizeof(command.model_path), 
                     "%s",
-                    "Renderable Entity"
+                    editor_result.model_path_to_create
                 );
+
+                engine->asset_creation_error[0] = '\0';
 
                 if (editor_app_execute_command(
                         engine, 
@@ -652,6 +1117,18 @@ static void run_editor_app_loop(struct EditorAppState *engine)
                     ))
                 {
                     engine->selected_entity = affected_entity_id;
+                }
+                else 
+                {
+                    snprintf(
+                        engine->asset_creation_error, 
+                        sizeof(engine->asset_creation_error), 
+                        "Could not add '%s'. Check that the supported model exists "
+                        "under this projects assets directory.",
+                        command.model_path[0] != '\0'
+                            ? command.model_path
+                            : "default model"
+                    );
                 }
             }
 
@@ -730,6 +1207,55 @@ static void run_editor_app_loop(struct EditorAppState *engine)
                     ))
                 {
                     engine->selected_entity = affected_entity_id;
+                }
+            }
+
+            if (engine->simulation_mode == EDITOR_SIMULATION_MODE_EDIT &&
+                engine->preview_runtime == NULL &&
+                engine->pending_file_action == EDITOR_FILE_ACTION_NONE)
+            {
+                if (editor_result.request_scene_save_as)
+                {
+                    engine->scene_save_as_requested = true;
+                    engine->scene_save_error[0] = '\0';
+                }
+
+                if (engine->scene_save_as_requested)
+                {
+                    if (editor_result.cancel_scene_save_as)
+                    {
+                        engine->scene_save_as_requested = false;
+                        engine->scene_save_error[0] = '\0';
+                    }
+                    else if (editor_result.scene_save_path_selected)
+                    {
+                        command = (EngineRuntimeCommand){
+                            .type = ENGINE_RUNTIME_COMMAND_SAVE_SCENE,
+                        };
+
+                        snprintf(
+                            command.scene_path, 
+                            sizeof(command.scene_path),
+                            "%s",
+                            editor_result.scene_save_path
+                        );
+
+                        if (editor_app_execute_command(engine, &command, NULL))
+                        {
+                            engine->scene_save_as_requested = false;
+                            engine->scene_save_error[0] = '\0';
+                        }
+                        else
+                        {
+                            snprintf(
+                                engine->scene_save_error, 
+                                sizeof(engine->scene_save_error), 
+                                "Could not save scene '%s'. "
+                                "The current scene path has not changed.",
+                                editor_result.scene_save_path
+                            );
+                        }
+                    }
                 }
             }
 
@@ -934,6 +1460,21 @@ static void run_editor_app_loop(struct EditorAppState *engine)
                 engine->stop_simulation_requested = false;
             }
 
+            int project_framebuffer_width = runtime_framebuffer_width;
+            int project_framebuffer_height = runtime_framebuffer_height;
+
+            if (project_framebuffer_width <= 0 || project_framebuffer_height <= 0)
+            {
+                project_framebuffer_width = window_framebuffer_width;
+                project_framebuffer_height = window_framebuffer_height;
+            }
+
+            editor_app_open_pending_runtime(
+                engine, 
+                project_framebuffer_width, 
+                project_framebuffer_height
+            );
+
             process_timer_end(&engine->profile.editor_render_timer, glfwGetTime());
             process_timer_log_report(&engine->profile.editor_render_timer, &engine->profile_log_config);
         }
@@ -946,7 +1487,12 @@ static void run_editor_app_loop(struct EditorAppState *engine)
     }
 }
 
-int editor_app_run(bool fullscreen, bool fps_enabled, bool vsync_enabled)
+int editor_app_run(
+    bool fullscreen,
+    bool fps_enabled,
+    bool vsync_enabled,
+    const char *project_root
+)
 {
     initialize_glfw();
     if (!glfwInit())
@@ -965,6 +1511,8 @@ int editor_app_run(bool fullscreen, bool fps_enabled, bool vsync_enabled)
         return 1;
     }
 
+    glfwSetKeyCallback(window, NULL);
+
     struct EditorAppState engine = {
         .window = window,
         .editor_enabled = true,
@@ -977,6 +1525,27 @@ int editor_app_run(bool fullscreen, bool fps_enabled, bool vsync_enabled)
             .log_average_reports = true,
         },
     };
+
+    const char *requested_project_root =
+        project_root != NULL && project_root[0] != '\0'
+            ? project_root
+            : ".";
+
+    int project_root_length = snprintf(
+        engine.project_root, 
+        sizeof(engine.project_root), 
+        "%s",
+        requested_project_root
+    );
+
+    if (project_root_length < 0 ||
+        (size_t)project_root_length >= sizeof(engine.project_root))
+    {
+        fprintf(stderr, "Project root path is too long\n");
+        window_destroy(window);
+        safe_exit();
+        return 1;
+    }
 
     glfwSetInputMode(
         engine.window,
@@ -1003,6 +1572,7 @@ int editor_app_run(bool fullscreen, bool fps_enabled, bool vsync_enabled)
         .entity_id_picking_enabled = true,
         .framebuffer_width = framebuffer_width,
         .framebuffer_height = framebuffer_height,
+        .project_root = engine.project_root,
     };
 
     engine.authoring_runtime = engine_runtime_create(&runtime_create_info);

@@ -14,11 +14,16 @@ set(BOUR_ENGINE_SOURCES
       engine/engine_runtime.c
       engine/engine_runtime_inspection.c
       engine/engine_runtime_commands.c
+      engine/engine_runtime_assets.c
+      core/project_paths.c
+      core/json_string.c
       external/glad/src/glad.c
       external/stb/stb_image.c
       external/cgltf/cgltf.c
       utils/helpers/file_reader.c
       utils/math_utils.c
+      project/project_assets.c
+      project/project_assets_serialization.c
       renderer/shaders.c
       renderer/data_types/mesh.c
       renderer/renderer.c
@@ -26,6 +31,7 @@ set(BOUR_ENGINE_SOURCES
       renderer/data_types/lightObject.c
       renderer/data_types/material.c
       renderer/data_types/model.c
+      renderer/data_types/model_resources.c
       renderer/data_types/skybox.c
       renderer/data_types/renderTarget.c
       renderer/data_types/primitive_mesh.c
@@ -45,6 +51,10 @@ set(BOUR_ENGINE_SOURCES
   set(BOUR_ENGINE_BOUNDARY_HEADERS
       engine/engine_runtime.h
       engine/engine_runtime_internal.h
+      core/project_paths.h
+      core/json_string.h
+      project/project_assets.h
+      project/project_assets_serialization.h
   )
 
   set(BOUR_ENGINE_BOUNDARY_FILES
@@ -116,6 +126,13 @@ add_executable(bour_editor
     renderer/window.c
     controller/input.c
     editor/editor_ui.cpp
+    editor/editor_asset_files.cpp
+    editor/editor_scene_files.cpp
+    editor/editor_scene_picker.cpp
+    editor/editor_project_directory.cpp
+    editor/editor_project_picker.cpp
+    editor/editor_model_picker.cpp
+    editor/editor_project_files.cpp
     external/imguizmo/src/ImGuizmo.cpp
     external/imgui/imgui.cpp
     external/imgui/imgui_draw.cpp
@@ -123,6 +140,12 @@ add_executable(bour_editor
     external/imgui/imgui_widgets.cpp
     external/imgui/backends/imgui_impl_glfw.cpp
     external/imgui/backends/imgui_impl_opengl3.cpp
+)
+
+set_target_properties(bour_editor PROPERTIES
+    CXX_STANDARD 17
+    CXX_STANDARD_REQUIRED YES
+    CXX_EXTENSIONS NO
 )
 
 target_include_directories(bour_editor PRIVATE
