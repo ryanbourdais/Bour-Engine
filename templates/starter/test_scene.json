@@ -1,0 +1,74 @@
+{
+  "version": 0,
+  "active_camera": {
+    "entity": 14
+  },
+  "active_skybox": {
+    "entity": 15
+  },
+  "entities": [
+    {
+      "id": 1,
+      "name": "Primitive Cube",
+      "transform": {
+        "position": [3.000, 1.000, 0.000],
+        "rotation": [0.000, 0.000, 0.000],
+        "scale": [1.000, 1.000, 1.000]
+      },
+      "mesh_renderer": {
+        "source_type": "primitive",
+        "primitive_type": "cube",
+        "material": null,
+        "lod": null
+      }
+    },
+    {
+      "id": 2,
+      "name": "Primitive Plane",
+      "transform": {
+        "position": [0.000, -0.500, 0.000],
+        "rotation": [0.000, 0.000, 0.000],
+        "scale": [10.000, 1.000, 10.000]
+      },
+      "mesh_renderer": {
+        "source_type": "primitive",
+        "primitive_type": "plane",
+        "material": null,
+        "lod": null
+      }
+    },
+    {
+      "id": 7,
+      "name": "Sun",
+      "directional_light": {
+        "direction": [-0.200, -1.000, -0.300],
+        "ambient": [0.020, 0.020, 0.020],
+        "diffuse": [0.050, 0.050, 0.050],
+        "specular": [0.020, 0.020, 0.020]
+      }
+    },
+    {
+      "id": 14,
+      "name": "Editor Camera",
+      "camera": {
+        "fov": 45.000,
+        "near_clip": 0.100,
+        "far_clip": 100.000
+      }
+    },
+    {
+      "id": 15,
+      "name": "Editor skybox",
+      "skybox": {
+        "faces": [
+          "assets/cubemaps/skybox/right.jpg",
+          "assets/cubemaps/skybox/left.jpg",
+          "assets/cubemaps/skybox/top.jpg",
+          "assets/cubemaps/skybox/bottom.jpg",
+          "assets/cubemaps/skybox/front.jpg",
+          "assets/cubemaps/skybox/back.jpg"
+        ]
+      }
+    }
+  ]
+}

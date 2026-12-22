@@ -24,6 +24,18 @@ static EngineRuntimeMeshSourceType engine_runtime_mesh_source_type_from_scene(
     return ENGINE_RUNTIME_MESH_SOURCE_NONE;
 }
 
+const char *engine_runtime_get_current_scene_path(
+    const EngineRuntime *runtime
+)
+{
+    if (runtime == NULL || !runtime->has_current_scene_path)
+    {
+        return NULL;
+    }
+
+    return runtime->current_scene_path;
+}
+
 size_t engine_runtime_get_entity_count(
     const EngineRuntime *runtime
 )

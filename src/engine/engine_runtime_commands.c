@@ -2,7 +2,9 @@
 #include "engine_runtime_internal.h"
 
 #include <stdbool.h>
+#include <stddef.h>
 #include <stdio.h>
+#include <string.h>
 
 #include "../scene/entity_factory.h"
 #include "../scene/scene_serialization.h"
@@ -181,9 +183,67 @@ static bool engine_runtime_set_transform(
     return true;
 }
 
+static bool engine_runtime_name_is_used(
+    const EngineRuntime *runtime,
+    const char *name
+)
+{
+    for (size_t index = 0; index < runtime->scene.names.count; index++)
+    {
+        const NameComponent *existing =
+            component_storage_at_const(&runtime->scene.names, index);
+
+        if (existing != NULL && strcmp(existing->value, name) == 0)
+        {
+            return true;
+        }
+    }
+
+    return false;
+}
+
+static void engine_runtime_make_unique_name(
+    const EngineRuntime *runtime,
+    const char *requested_name,
+    char out_name[ENTITY_NAME_MAX_LENGTH]
+)
+{
+    char base_name[ENTITY_NAME_MAX_LENGTH];
+
+    snprintf(
+        base_name,
+        sizeof(base_name),
+        "%s",
+        requested_name
+    );
+
+    snprintf(out_name, ENTITY_NAME_MAX_LENGTH, "%s", base_name);
+
+    size_t instance = 2;
+
+    while (engine_runtime_name_is_used(runtime, out_name))
+    {
+        char suffix[32];
+        snprintf(suffix, sizeof(suffix), "(%zu)", instance++);
+
+        int base_length =
+           (int)(ENTITY_NAME_MAX_LENGTH - strlen(suffix) - 1);
+
+        snprintf(
+            out_name, 
+            ENTITY_NAME_MAX_LENGTH, 
+            "%.*s%s",
+            base_length,
+            base_name,
+            suffix
+        );        
+    }
+}
+
 static EntityId engine_runtime_create_renderable_entity(
     EngineRuntime *runtime,
-    const char name_value[ENGINE_RUNTIME_ENTITY_NAME_MAX_LENGTH]
+    const char name_value[ENGINE_RUNTIME_ENTITY_NAME_MAX_LENGTH],
+    const char *model_path
 )
 {
     if (runtime == NULL)
@@ -203,20 +263,24 @@ static EntityId engine_runtime_create_renderable_entity(
             : name_value
     );
 
+    engine_runtime_make_unique_name(runtime, name, name);
+
     TransformComponent transform;
     transform_component_init(&transform);
 
-    SceneRenderConfig scene_render_config = {0};
+    const char *selected_model_path = model_path;
 
-    scene_get_render_config(
-        &runtime->scene, 
-        &scene_render_config
-    );
+    if (selected_model_path == NULL)
+    {
+        SceneRenderConfig scene_render_config = {0};
+        scene_get_render_config(&runtime->scene, &scene_render_config);
+        selected_model_path = scene_render_config.model_path;
+    }
 
     return scene_entity_factory_create_asset(
         &runtime->scene,
         name,
-        scene_render_config.model_path,
+        selected_model_path,
         &transform
     );
 }
@@ -395,6 +459,37 @@ static EntityId engine_runtime_duplicate_entity(
         return INVALID_ENTITY_ID;
     }
 
+    const NameComponent *source_name =
+        component_storage_get_const(&runtime->scene.names, entity_id);
+
+    char base_name[ENTITY_NAME_MAX_LENGTH];
+
+    snprintf(
+        base_name, 
+        sizeof(base_name), 
+        "%s",
+        source_name != NULL && source_name->value[0] != '\0'
+            ? source_name->value
+            : "Entity"
+    );
+
+    char *suffix_start = strrchr(base_name, '(');
+
+    if (suffix_start != NULL && suffix_start != base_name)
+    {
+        size_t digit_count = strspn(suffix_start + 1, "0123456789");
+
+        if (digit_count > 0 &&
+            suffix_start[digit_count + 1] == ')' &&
+            suffix_start[digit_count + 2] == '\0')
+        {
+            *suffix_start = '\0';
+        }
+    }
+
+    char duplicate_name[ENTITY_NAME_MAX_LENGTH];
+    engine_runtime_make_unique_name(runtime, base_name, duplicate_name); 
+
     TransformComponent duplicate_transform = *source_transform;
     duplicate_transform.position.x += 1.0f;
 
@@ -415,7 +510,7 @@ static EntityId engine_runtime_duplicate_entity(
 
         return scene_entity_factory_create_programmable_plane(
             &runtime->scene,
-            "Duplicated Programmable Plane",
+            duplicate_name,
             source_programmable_mesh->plane_width,
             source_programmable_mesh->plane_depth,
             &duplicate_transform
@@ -423,13 +518,15 @@ static EntityId engine_runtime_duplicate_entity(
     }
     EntityId duplicate = engine_runtime_create_empty_entity(
         runtime, 
-        "Duplicated Entity"
+        duplicate_name
     );
 
     if (duplicate == INVALID_ENTITY_ID)
     {
         return INVALID_ENTITY_ID;
     }
+
+    MeshRendererComponent duplicate_mesh = *source_mesh;
 
     TransformComponent *transform =
         component_storage_get(&runtime->scene.transforms, duplicate);
@@ -438,7 +535,7 @@ static EntityId engine_runtime_duplicate_entity(
         !component_storage_add(
             &runtime->scene.mesh_renderers, 
             duplicate, 
-            source_mesh
+            &duplicate_mesh
         ))
     {
         engine_runtime_delete_entity(runtime, duplicate);
@@ -702,6 +799,20 @@ EngineRuntimeCommandResult engine_runtime_execute_command(
 
     switch (command->type)
     {
+        case ENGINE_RUNTIME_COMMAND_REGISTER_PROJECT_ASSET:
+        {
+           if (memchr(command->name, '\0', sizeof(command->name)) == NULL ||
+                memchr(command->model_path, '\0', sizeof(command->model_path)) == NULL)
+           {
+               return ENGINE_RUNTIME_COMMAND_INVALID_ARGUMENT;
+           }
+
+           return engine_runtime_register_project_asset(
+                runtime, 
+                command->name, 
+                command->model_path
+            );
+        }
         case ENGINE_RUNTIME_COMMAND_CREATE_EMPTY_ENTITY:
         {
             EntityId created_entity = engine_runtime_create_empty_entity(
@@ -723,10 +834,67 @@ EngineRuntimeCommandResult engine_runtime_execute_command(
         }
         case ENGINE_RUNTIME_COMMAND_CREATE_RENDERABLE_ENTITY:
         {
+            const char *selected_model_path = NULL;
+            const char *selected_name = command->name;
+
+            if (command->model_path[0] != '\0')
+            {
+                for (size_t index = 0;
+                     index < engine_runtime_get_known_asset_count(runtime);
+                     index++)
+                {
+                    EngineRuntimeKnownAsset asset = {0};
+
+                    if (engine_runtime_get_known_asset(runtime, index, &asset) &&
+                            strcmp(asset.model_path, command->model_path) == 0)
+                    {
+                        selected_model_path = asset.model_path;
+                        if (command->name[0] == '\0')
+                        {
+                            selected_name = asset.display_name;
+                        }
+
+                        break;
+                    }
+                }
+
+                if (selected_model_path == NULL)
+                {
+                    fprintf(stderr, "Unsupported model asset: %s\n", command->model_path);
+                    return ENGINE_RUNTIME_COMMAND_INVALID_ARGUMENT;
+                }
+
+                char resolved_model_path[
+                    ENGINE_RUNTIME_PROJECT_ROOT_MAX_LENGTH +
+                    ENGINE_RUNTIME_MODEL_PATH_MAX_LENGTH
+                ];
+
+                if (project_path_resolve(
+                        runtime->project_root, 
+                        selected_model_path, 
+                        resolved_model_path, 
+                        sizeof(resolved_model_path)
+                    ) != PROJECT_PATH_OK)
+                {
+                    return ENGINE_RUNTIME_COMMAND_INVALID_ARGUMENT;
+                }
+
+                FILE *model_file = fopen(resolved_model_path, "rb");
+
+                if (model_file == NULL)
+                {
+                    fprintf(stderr, "Cannot open model asset: %s\n", resolved_model_path);
+                    return ENGINE_RUNTIME_COMMAND_OPERATION_FAILED;
+                }
+
+                fclose(model_file);
+            }
+
             EntityId created_entity =
                 engine_runtime_create_renderable_entity(
                     runtime, 
-                    command->name
+                    selected_name,
+                    selected_model_path
                 );
 
             if (created_entity == INVALID_ENTITY_ID)

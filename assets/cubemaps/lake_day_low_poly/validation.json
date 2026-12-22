@@ -1,0 +1,15 @@
+{
+  "face_size": [
+    1024,
+    1024
+  ],
+  "format": "RGB8 sRGB PNG",
+  "face_count": 6,
+  "source_size": [
+    1774,
+    887
+  ],
+  "edge_texel_pairs_checked": 12280,
+  "maximum_edge_channel_difference": 0,
+  "vertical_flip_on_load": false
+}

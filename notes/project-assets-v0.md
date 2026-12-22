@@ -9,10 +9,13 @@ pipeline.
 
 This is the contract for RYA-76. Packaging automation is RYA-77.
 
+Current descriptor, project creation/switching and scene File-menu behavior are
+in [Project and Scene Workflow V0](project-scene-workflow-v0.md).
+
 ## Terms
 
-- **Project root**: the directory selected when an editor or game runtime is
-  launched. It owns the project scene files and project assets.
+- **Project root**: the directory supplied at launch or selected through the
+  editor's New/Open Project workflow. It owns scene files and project assets.
 - **Asset reference**: a normalized, project-relative path serialized in a
   scene or other project-owned data.
 - **Resolved filesystem path**: the runtime-only path formed by joining a
@@ -27,6 +30,8 @@ The supported project layout is intentionally small:
 
 ```text
 project-root/
+  bour.project.json
+  project_assets.json
   test_scene.json
   assets/
     models/
@@ -34,8 +39,11 @@ project-root/
     ...
 ```
 
-`assets/` is the conventional home for project-owned source assets. The
-runtime does not yet require a manifest, asset database, or import cache.
+`assets/` is the conventional home for project-owned source assets.
+`bour.project.json` is the editor's versioned descriptor; `project_assets.json`
+is the persisted project-local Shelf catalog. Existing catalogs, including an
+empty one, are authoritative. A missing catalog uses an in-memory starter
+fallback without writing a file. There is no general asset database/import cache.
 
 ## Serialized Reference Rule
 
@@ -65,6 +73,7 @@ be written back into scene data.
 The rule currently applies to:
 
 - the initial scene path supplied to `EngineRuntimeCreateInfo`;
+- descriptor startup scenes and New/Open/Save As scene selection;
 - editor Save Scene and Load Scene commands;
 - mesh-renderer glTF model paths; and
 - skybox cubemap face paths.

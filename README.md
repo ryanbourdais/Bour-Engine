@@ -27,18 +27,28 @@ This project is focused on learning low-level graphics programming, engine archi
 ## Getting Started
 Getting started docs can be found for both Windows and Macbook systems in [init.md](https://github.com/ryanbourdais/Bour-Engine/blob/main/docs/init.md)
 
+For the current editor File-menu workflow, descriptor and starter behavior, see
+[Project and Scene Workflow V0](notes/project-scene-workflow-v0.md).
+
 ## Current Architecture
 
-Engine coordinates the application; Scene owns authoring state; ECS stores components; Renderer owns GPU resources; Editor returns requested edits through a C-facing API. Dear ImGui uses a small C++ adapter. See [architecture](docs/arch.md) for ownership and current limitations.
+`bour_engine` is a reusable static runtime library. Separate `bour_editor` and
+`bour_game` clients own their application loops and windows. Scene/ECS own scene
+data; Renderer owns GPU resources. The editor uses opaque runtime handles through
+inspection, command, input and render-target APIs, with editor-only C++ adapters
+for ImGui and filesystem pickers. See the [current handoff](notes/next-chat-handoff.md)
+and [architecture archive](docs/arch.md).
 
 ```
 src/
-├── main.c          # Entry point
-├── engine/         # Application lifecycle, frame loop, editor coordination
+├── main.c          # Editor entry point
+├── game/           # Standalone game client and application loop
+├── engine/         # Reusable runtime lifecycle, commands and inspection
 ├── scene/          # Runtime scene, render extraction, JSON persistence
 ├── ecs/            # Entity registry and component storage
 ├── geometry/       # Neutral built-in primitive identifiers
-├── editor/         # Dear ImGui C++ adapter with a C-facing API
+├── editor/         # Editor host, UI and filesystem/picker adapters
+├── project/        # Project-local asset catalog and persistence
 ├── controller/     # Input handling
 ├── external/       # Vendored dependencies and cglm submodule
 ├── renderer/       # Rendering system (OpenGL)

@@ -127,6 +127,13 @@ EngineRuntime *engine_runtime_create(
         return NULL;
     }
 
+    if (!engine_runtime_initialize_project_assets(runtime))
+    {
+        fprintf(stderr, "Failed to initialize project asset catalog\n");
+        free(runtime);
+        return NULL;
+    }
+    
     camera_init(&runtime->camera);
     camera_update(&runtime->camera);
 
@@ -226,6 +233,8 @@ EngineRuntime *engine_runtime_create_preview(
     {
         return NULL;
     }
+
+    preview->project_assets = authoring_runtime->project_assets;
 
    snprintf(
         preview->project_root, 

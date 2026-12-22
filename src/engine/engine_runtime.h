@@ -121,6 +121,7 @@ typedef enum EngineRuntimeCommandType {
     ENGINE_RUNTIME_COMMAND_SET_LIGHT,
     ENGINE_RUNTIME_COMMAND_SAVE_SCENE,
     ENGINE_RUNTIME_COMMAND_LOAD_SCENE,
+    ENGINE_RUNTIME_COMMAND_REGISTER_PROJECT_ASSET,
 } EngineRuntimeCommandType; 
 
 typedef enum EngineRuntimeCommandResult {
@@ -137,6 +138,7 @@ typedef struct EngineRuntimeCommand {
 
     char name[ENGINE_RUNTIME_ENTITY_NAME_MAX_LENGTH];
     char scene_path[ENGINE_RUNTIME_SCENE_PATH_MAX_LENGTH];
+    char model_path[ENGINE_RUNTIME_MODEL_PATH_MAX_LENGTH];
 
     EngineRuntimePrimitiveType primitive_type;
     float programmable_plane_width;
@@ -194,6 +196,10 @@ EngineRuntime *engine_runtime_create_preview(
 
 void engine_runtime_destroy(EngineRuntime *runtime);
 
+const char *engine_runtime_get_current_scene_path(
+    const EngineRuntime *runtime
+);
+
 size_t engine_runtime_get_entity_count(
     const EngineRuntime *runtime
 );
@@ -240,14 +246,18 @@ uint32_t engine_runtime_get_resolved_texture(
     const EngineRuntime *runtime
 );
 
-size_t engine_runtime_get_known_asset_count(void);
+size_t engine_runtime_get_known_asset_count(
+    const EngineRuntime *runtime
+);
 
 bool engine_runtime_get_known_asset(
+    const EngineRuntime *runtime,
     size_t index,
     EngineRuntimeKnownAsset *out_asset
 );
 
 bool engine_runtime_is_known_asset_path(
+    const EngineRuntime *runtime,
     const char *model_path
 );
 

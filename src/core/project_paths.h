@@ -9,6 +9,10 @@ typedef enum ProjectPathResult {
     PROJECT_PATH_TOO_LONG,
 } ProjectPathResult;
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 ProjectPathResult project_path_resolve(
     const char *project_root,
     const char *reference,
@@ -16,4 +20,6 @@ ProjectPathResult project_path_resolve(
     size_t out_capacity
 );
 
-
+#ifdef __cplusplus
+}
+#endif

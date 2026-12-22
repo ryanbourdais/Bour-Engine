@@ -1,0 +1,17 @@
+{
+  "version": 1,
+  "assets": [
+    {
+    "display_name": "Supply Crate",
+    "model_path": "assets/models/supply_crate/supply_crate.gltf"
+    },
+    {
+    "display_name": "Yard Lamp",
+    "model_path": "assets/models/outpost_kit/yard_lamp.gltf"
+    },
+    {
+    "display_name": "bass_boat_v2",
+    "model_path": "assets/models/bass-boat-v2/bass_boat_v2.gltf"
+    }
+  ]
+}

@@ -4,6 +4,9 @@ Scene Format V0 is the first human-readable scene persistence format for Bour En
 
 The format describes scene data, not renderer internals. Loading a scene should rebuild C-owned runtime scene/ECS state from this file.
 
+For current editor New/Open/Save/Save As behavior, descriptor version 1, starter
+policy and runtime replacement, see [Project and Scene Workflow V0](project-scene-workflow-v0.md).
+
 Reviewed 2026-09-14: asset, built-in primitive, and programmable-plane persistence, plus editor save/load, are implemented. Loaded asset model paths and skybox face paths are rebound to destination-owned scene storage. Repeated Save → Load → Save → Load validation passed with the Supply Crate asset, skybox, built-in primitives, transforms, lights, active camera, and a transformed 2×2 programmable plane.
 
 ## Design Rules
@@ -110,7 +113,7 @@ All fields are optional within the transform block. Missing transform fields use
 
 `source_type` is required. V0 supports `asset`, `primitive`, and the generated programmable-plane definition below.
 
-`model_path` is required when `source_type` is `asset`. The path should be relative to the project/runtime working directory. The loader must copy this string into owned runtime storage.
+`model_path` is required when `source_type` is `asset`. It is a normalized reference relative to the explicit project root, not the process working directory. The loader must copy this string into owned runtime storage.
 
 ```json
 "mesh_renderer": {

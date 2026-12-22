@@ -1,0 +1,33 @@
+{
+  "name": "Low Poly Lake Day",
+  "size": 1024,
+  "format": "sRGB RGB8 PNG",
+  "convention": "OpenGL",
+  "flip_vertically_on_load": false,
+  "faces": [
+    {
+      "axis": "+X",
+      "file": "right.png"
+    },
+    {
+      "axis": "-X",
+      "file": "left.png"
+    },
+    {
+      "axis": "+Y",
+      "file": "top.png"
+    },
+    {
+      "axis": "-Y",
+      "file": "bottom.png"
+    },
+    {
+      "axis": "+Z",
+      "file": "front.png"
+    },
+    {
+      "axis": "-Z",
+      "file": "back.png"
+    }
+  ]
+}
